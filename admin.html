@@ -183,6 +183,10 @@ html { scroll-behavior: smooth; }
           <textarea id="ppc-vaga-descricao" rows="3" class="w-full resize-none rounded-lg border border-graphite-600 bg-white/5 px-4 py-2.5 text-sm text-white focus:border-accent-500 focus:outline-none"></textarea>
         </div>
         <div class="sm:col-span-2">
+          <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-graphite-400">Imagem da vaga (opcional)</label>
+          <input type="file" id="ppc-vaga-imagem" accept="image/*" class="w-full rounded-lg border border-dashed border-graphite-600 bg-white/5 px-4 py-2.5 text-sm text-graphite-300 file:mr-3 file:rounded-md file:border-0 file:bg-accent-500 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white">
+        </div>
+        <div class="sm:col-span-2">
           <button type="submit" class="rounded-lg bg-accent-500 px-6 py-3 text-sm font-semibold text-white hover:bg-accent-600 transition-colors duration-200">Publicar Vaga</button>
         </div>
       </form>
@@ -194,10 +198,32 @@ html { scroll-behavior: smooth; }
       <p id="ppc-vagas-empty" class="ppc-admin-hidden text-sm text-graphite-400">Nenhuma vaga cadastrada ainda.</p>
     </div>
 
-    <div>
+    <div class="mb-14">
       <h2 class="mb-6 text-xl font-bold text-white">Currículos Recebidos</h2>
+
+      <div class="mb-8">
+        <p class="mb-3 text-sm font-semibold text-graphite-300">Chegaram essa semana (ainda não organizados por área)</p>
+        <div id="ppc-curriculos-recentes-list" class="space-y-3"></div>
+        <p id="ppc-curriculos-recentes-empty" class="ppc-admin-hidden text-sm text-graphite-400">Nenhum currículo novo essa semana.</p>
+      </div>
+
+      <p class="mb-3 text-sm font-semibold text-graphite-300">Organizados por área (mais de 7 dias)</p>
+      <div id="ppc-curriculos-tabs" class="mb-4 flex flex-wrap gap-2"></div>
       <div id="ppc-curriculos-list" class="space-y-3"></div>
       <p id="ppc-curriculos-empty" class="ppc-admin-hidden text-sm text-graphite-400">Nenhum currículo recebido ainda.</p>
+    </div>
+
+    <div>
+      <h2 class="mb-6 text-xl font-bold text-white">Visitantes</h2>
+      <div class="rounded-2xl border border-graphite-700 bg-navy-900/60 p-6">
+        <p class="text-xs font-semibold uppercase tracking-wide text-graphite-400">Total de visitas registradas</p>
+        <p id="ppc-visitas-total" class="mt-1 text-3xl font-bold text-white">—</p>
+        <p class="mt-4 text-xs font-semibold uppercase tracking-wide text-graphite-400">Últimos 7 dias</p>
+        <p id="ppc-visitas-7dias" class="mt-1 text-2xl font-bold text-white">—</p>
+        <p class="mt-4 mb-1 text-xs font-semibold uppercase tracking-wide text-graphite-400">De onde vieram</p>
+        <div id="ppc-visitas-origem" class="space-y-1"></div>
+        <p class="mt-4 text-xs text-graphite-500">Contamos quantas vezes o site foi aberto e de onde a pessoa veio (Instagram, Google etc.). Não identificamos quem é a pessoa (nome, e-mail) — isso não é coletado.</p>
+      </div>
     </div>
 
   </div>
@@ -222,6 +248,7 @@ html { scroll-behavior: smooth; }
     logoutBtn.classList.remove('ppc-admin-hidden');
     loadVagas();
     loadCurriculos();
+    loadVisitas();
   }
 
   function showLogin() {
@@ -257,14 +284,37 @@ html { scroll-behavior: smooth; }
   const vagaForm = document.getElementById('ppc-vaga-form');
   vagaForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const titulo = document.getElementById('ppc-vaga-titulo').value;
-    const local = document.getElementById('ppc-vaga-local').value;
-    const area = document.getElementById('ppc-vaga-area').value;
-    const descricao = document.getElementById('ppc-vaga-descricao').value;
-    const { error } = await supabase.from('vagas').insert({ titulo, local, area, descricao });
-    if (error) { alert('Erro ao publicar vaga: ' + error.message); return; }
-    vagaForm.reset();
-    loadVagas();
+    const submitBtn = vagaForm.querySelector('button[type="submit"]');
+    const originalText = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Publicando...';
+    try {
+      const titulo = document.getElementById('ppc-vaga-titulo').value;
+      const local = document.getElementById('ppc-vaga-local').value;
+      const area = document.getElementById('ppc-vaga-area').value;
+      const descricao = document.getElementById('ppc-vaga-descricao').value;
+      const fileInput = document.getElementById('ppc-vaga-imagem');
+      const file = fileInput.files[0];
+
+      let imagemUrl = null;
+      if (file) {
+        const safeName = Date.now() + '_' + file.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
+        const upload = await supabase.storage.from('vagas').upload(safeName, file);
+        if (upload.error) throw upload.error;
+        const pub = supabase.storage.from('vagas').getPublicUrl(safeName);
+        imagemUrl = pub.data.publicUrl;
+      }
+
+      const { error } = await supabase.from('vagas').insert({ titulo, local, area, descricao, imagem_url: imagemUrl });
+      if (error) throw error;
+      vagaForm.reset();
+      loadVagas();
+    } catch (err) {
+      alert('Erro ao publicar vaga: ' + (err.message || err));
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalText;
+    }
   });
 
   async function loadVagas() {
@@ -279,7 +329,8 @@ html { scroll-behavior: smooth; }
       const div = document.createElement('div');
       div.className = 'flex items-start justify-between gap-4 rounded-xl border border-graphite-700 bg-navy-900/60 p-4';
       div.innerHTML =
-        '<div><p class="font-semibold text-white">' + escapeHtml(v.titulo) + '</p>' +
+        (v.imagem_url ? '<img src="' + escapeHtml(v.imagem_url) + '" alt="" class="h-16 w-16 shrink-0 rounded-lg object-cover">' : '') +
+        '<div class="flex-1"><p class="font-semibold text-white">' + escapeHtml(v.titulo) + '</p>' +
         '<p class="text-xs text-graphite-400">' + escapeHtml(v.local || '-') + (v.area ? ' &middot; ' + escapeHtml(v.area) : '') + '</p>' +
         (v.descricao ? '<p class="mt-2 text-sm text-graphite-300">' + escapeHtml(v.descricao) + '</p>' : '') + '</div>' +
         '<button data-id="' + v.id + '" class="ppc-del-vaga shrink-0 rounded-lg border border-graphite-600 px-3 py-1.5 text-xs font-semibold text-graphite-300 hover:border-red-400 hover:text-red-400 transition-colors duration-200">Apagar</button>';
@@ -294,48 +345,140 @@ html { scroll-behavior: smooth; }
     });
   }
 
-  // ---- Curriculos ----
+  // ---- Curriculos: os desta semana ficam soltos; só os com mais de 7 dias entram nas abas por área ----
+  const PPC_AREAS = ['Pessoas / PPCPM', 'Processos', 'Tecnologia', 'Estágio', 'Outra', 'Não informado'];
+  let ppcCurriculosData = [];
+  let ppcAbaAtiva = 'Todos';
+
   async function loadCurriculos() {
-    const list = document.getElementById('ppc-curriculos-list');
-    const empty = document.getElementById('ppc-curriculos-empty');
     const { data, error } = await supabase.from('curriculos').select('*').order('created_at', { ascending: false });
-    if (error) { list.innerHTML = ''; return; }
-    list.innerHTML = '';
-    if (!data.length) { empty.classList.remove('ppc-admin-hidden'); return; }
-    empty.classList.add('ppc-admin-hidden');
-    for (const cur of data) {
-      const div = document.createElement('div');
-      div.className = 'rounded-xl border border-graphite-700 bg-navy-900/60 p-4';
-      const date = new Date(cur.created_at).toLocaleDateString('pt-BR');
-      div.innerHTML =
-        '<div class="flex items-start justify-between gap-4">' +
-        '<div><p class="font-semibold text-white">' + escapeHtml(cur.nome) + '</p>' +
-        '<p class="text-xs text-graphite-400">' + escapeHtml(cur.email) + ' &middot; ' + escapeHtml(cur.telefone) + '</p>' +
-        '<p class="mt-1 text-xs text-graphite-400">' + escapeHtml(cur.escolaridade) + ' &middot; ' + escapeHtml(cur.local) + (cur.area ? ' &middot; ' + escapeHtml(cur.area) : '') + '</p>' +
-        (cur.linkedin ? '<p class="mt-1 text-xs"><a href="' + escapeHtml(cur.linkedin) + '" target="_blank" rel="noopener noreferrer" class="text-accent-400 hover:underline">' + escapeHtml(cur.linkedin) + '</a></p>' : '') +
-        (cur.mensagem ? '<p class="mt-2 text-sm text-graphite-300">' + escapeHtml(cur.mensagem) + '</p>' : '') +
-        '<p class="mt-2 text-xs text-graphite-500">Enviado em ' + date + '</p></div>' +
-        '<div class="flex shrink-0 flex-col items-end gap-2">' +
-        (cur.arquivo_path ? '<button data-path="' + cur.arquivo_path + '" class="ppc-baixar-curriculo rounded-lg bg-accent-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-600 transition-colors duration-200">Baixar currículo</button>' : '<span class="text-xs text-graphite-500">Sem arquivo</span>') +
-        '<button data-id="' + cur.id + '" data-path="' + (cur.arquivo_path || '') + '" class="ppc-del-curriculo rounded-lg border border-graphite-600 px-3 py-1.5 text-xs font-semibold text-graphite-300 hover:border-red-400 hover:text-red-400 transition-colors duration-200">Apagar</button>' +
-        '</div></div>';
-      list.appendChild(div);
-    }
+    if (error) { ppcCurriculosData = []; } else { ppcCurriculosData = data; }
+    renderCurriculosRecentes();
+    renderCurriculosTabs();
+    renderCurriculosList();
+  }
+
+  function ppcCurriculoCardHtml(cur) {
+    const date = new Date(cur.created_at).toLocaleDateString('pt-BR');
+    return '<div class="flex items-start justify-between gap-4">' +
+      '<div><p class="font-semibold text-white">' + escapeHtml(cur.nome) + '</p>' +
+      '<p class="text-xs text-graphite-400">' + escapeHtml(cur.email) + ' &middot; ' + escapeHtml(cur.telefone) + '</p>' +
+      '<p class="mt-1 text-xs text-graphite-400">' + escapeHtml(cur.escolaridade) + ' &middot; ' + escapeHtml(cur.local) + (cur.area ? ' &middot; ' + escapeHtml(cur.area) : '') + '</p>' +
+      (cur.area_detalhe ? '<p class="mt-1 text-xs text-accent-400">Onde quer atuar: ' + escapeHtml(cur.area_detalhe) + '</p>' : '') +
+      (cur.linkedin ? '<p class="mt-1 text-xs"><a href="' + escapeHtml(cur.linkedin) + '" target="_blank" rel="noopener noreferrer" class="text-accent-400 hover:underline">' + escapeHtml(cur.linkedin) + '</a></p>' : '') +
+      (cur.mensagem ? '<p class="mt-2 text-sm text-graphite-300">' + escapeHtml(cur.mensagem) + '</p>' : '') +
+      '<p class="mt-2 text-xs text-graphite-500">Enviado em ' + date + '</p></div>' +
+      '<div class="flex shrink-0 flex-col items-end gap-2">' +
+      (cur.arquivo_path ? '<button data-path="' + cur.arquivo_path + '" class="ppc-baixar-curriculo rounded-lg bg-accent-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-600 transition-colors duration-200">Baixar currículo</button>' : '<span class="text-xs text-graphite-500">Sem arquivo</span>') +
+      '<button data-id="' + cur.id + '" data-path="' + (cur.arquivo_path || '') + '" class="ppc-del-curriculo rounded-lg border border-graphite-600 px-3 py-1.5 text-xs font-semibold text-graphite-300 hover:border-red-400 hover:text-red-400 transition-colors duration-200">Apagar</button>' +
+      '</div></div>';
+  }
+
+  function ppcBindCurriculoButtons() {
     document.querySelectorAll('.ppc-baixar-curriculo').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.onclick = async () => {
         const { data, error } = await supabase.storage.from('curriculos').createSignedUrl(btn.dataset.path, 60);
         if (error) { alert('Erro ao gerar link do arquivo: ' + error.message); return; }
         window.open(data.signedUrl, '_blank');
-      });
+      };
     });
     document.querySelectorAll('.ppc-del-curriculo').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.onclick = async () => {
         if (!confirm('Apagar esse currículo e o arquivo anexado?')) return;
         if (btn.dataset.path) await supabase.storage.from('curriculos').remove([btn.dataset.path]);
         await supabase.from('curriculos').delete().eq('id', btn.dataset.id);
         loadCurriculos();
-      });
+      };
     });
+  }
+
+  function ppcIsRecente(cur) {
+    const seteDias = 7 * 24 * 60 * 60 * 1000;
+    return (Date.now() - new Date(cur.created_at).getTime()) < seteDias;
+  }
+
+  function renderCurriculosRecentes() {
+    const list = document.getElementById('ppc-curriculos-recentes-list');
+    const empty = document.getElementById('ppc-curriculos-recentes-empty');
+    const recentes = ppcCurriculosData.filter(ppcIsRecente);
+    list.innerHTML = '';
+    if (!recentes.length) { empty.classList.remove('ppc-admin-hidden'); } else {
+      empty.classList.add('ppc-admin-hidden');
+      recentes.forEach((cur) => {
+        const div = document.createElement('div');
+        div.className = 'rounded-xl border border-accent-500/30 bg-navy-900/60 p-4';
+        div.innerHTML = ppcCurriculoCardHtml(cur);
+        list.appendChild(div);
+      });
+    }
+    ppcBindCurriculoButtons();
+  }
+
+  function renderCurriculosTabs() {
+    const tabsEl = document.getElementById('ppc-curriculos-tabs');
+    const antigos = ppcCurriculosData.filter((c) => !ppcIsRecente(c));
+    const abas = ['Todos', ...PPC_AREAS];
+    tabsEl.innerHTML = '';
+    abas.forEach((aba) => {
+      const count = aba === 'Todos'
+        ? antigos.length
+        : antigos.filter((c) => (c.area && c.area.trim() ? c.area : 'Não informado') === aba).length;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = aba + ' (' + count + ')';
+      const ativo = aba === ppcAbaAtiva;
+      btn.className = 'rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors duration-200 ' +
+        (ativo ? 'border-accent-500 bg-accent-500 text-white' : 'border-graphite-600 text-graphite-300 hover:border-accent-500/50');
+      btn.addEventListener('click', () => { ppcAbaAtiva = aba; renderCurriculosTabs(); renderCurriculosList(); });
+      tabsEl.appendChild(btn);
+    });
+  }
+
+  function renderCurriculosList() {
+    const list = document.getElementById('ppc-curriculos-list');
+    const empty = document.getElementById('ppc-curriculos-empty');
+    list.innerHTML = '';
+    const antigos = ppcCurriculosData.filter((c) => !ppcIsRecente(c));
+    const filtrados = ppcAbaAtiva === 'Todos'
+      ? antigos
+      : antigos.filter((c) => (c.area && c.area.trim() ? c.area : 'Não informado') === ppcAbaAtiva);
+    if (!filtrados.length) { empty.classList.remove('ppc-admin-hidden'); return; }
+    empty.classList.add('ppc-admin-hidden');
+    for (const cur of filtrados) {
+      const div = document.createElement('div');
+      div.className = 'rounded-xl border border-graphite-700 bg-navy-900/60 p-4';
+      div.innerHTML = ppcCurriculoCardHtml(cur);
+      list.appendChild(div);
+    }
+    ppcBindCurriculoButtons();
+  }
+
+  // ---- Visitantes ----
+  async function loadVisitas() {
+    const totalEl = document.getElementById('ppc-visitas-total');
+    const semanaEl = document.getElementById('ppc-visitas-7dias');
+    const origemEl = document.getElementById('ppc-visitas-origem');
+    const totalRes = await supabase.from('visitas').select('*', { count: 'exact', head: true });
+    totalEl.textContent = totalRes.count != null ? totalRes.count : '—';
+    const seteDiasAtras = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const semanaRes = await supabase.from('visitas').select('*', { count: 'exact', head: true }).gte('created_at', seteDiasAtras);
+    semanaEl.textContent = semanaRes.count != null ? semanaRes.count : '—';
+
+    const origemRes = await supabase.from('visitas').select('origem');
+    origemEl.innerHTML = '';
+    if (origemRes.data && origemRes.data.length) {
+      const counts = {};
+      origemRes.data.forEach((v) => {
+        const key = v.origem || 'Não identificado';
+        counts[key] = (counts[key] || 0) + 1;
+      });
+      Object.keys(counts).sort((a, b) => counts[b] - counts[a]).forEach((key) => {
+        const row = document.createElement('p');
+        row.className = 'flex items-center justify-between text-sm text-graphite-300';
+        row.innerHTML = '<span>' + escapeHtml(key) + '</span><span class="font-semibold text-white">' + counts[key] + '</span>';
+        origemEl.appendChild(row);
+      });
+    }
   }
 
   function escapeHtml(str) {
