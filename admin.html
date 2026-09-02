@@ -171,12 +171,16 @@ html { scroll-behavior: smooth; }
           <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-graphite-400">Área</label>
           <select id="ppc-vaga-area" class="w-full rounded-lg border border-graphite-600 bg-navy-900 px-4 py-2.5 text-sm text-white focus:border-accent-500 focus:outline-none">
             <option value="">Selecione</option>
-            <option>Pessoas / PPCPM</option>
+            <option>PPCPM</option>
             <option>Processos</option>
             <option>Tecnologia</option>
             <option>Estágio</option>
-            <option>Outra</option>
+            <option value="Outra">Outra</option>
           </select>
+          <div id="ppc-vaga-area-outra-wrap" class="ppc-admin-hidden mt-3">
+            <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-graphite-400">Qual segmento?</label>
+            <input type="text" id="ppc-vaga-area-outra" placeholder="Conte pra gente" class="w-full rounded-lg border border-graphite-600 bg-white/5 px-4 py-2.5 text-sm text-white placeholder:text-graphite-500 focus:border-accent-500 focus:outline-none">
+          </div>
         </div>
         <div class="sm:col-span-2">
           <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-graphite-400">Descrição</label>
@@ -282,6 +286,17 @@ html { scroll-behavior: smooth; }
 
   // ---- Vagas ----
   const vagaForm = document.getElementById('ppc-vaga-form');
+  const vagaAreaSelect = document.getElementById('ppc-vaga-area');
+  const vagaAreaOutraWrap = document.getElementById('ppc-vaga-area-outra-wrap');
+  if (vagaAreaSelect && vagaAreaOutraWrap) {
+    vagaAreaSelect.addEventListener('change', () => {
+      if (vagaAreaSelect.value === 'Outra') {
+        vagaAreaOutraWrap.classList.remove('ppc-admin-hidden');
+      } else {
+        vagaAreaOutraWrap.classList.add('ppc-admin-hidden');
+      }
+    });
+  }
   vagaForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitBtn = vagaForm.querySelector('button[type="submit"]');
@@ -291,7 +306,9 @@ html { scroll-behavior: smooth; }
     try {
       const titulo = document.getElementById('ppc-vaga-titulo').value;
       const local = document.getElementById('ppc-vaga-local').value;
-      const area = document.getElementById('ppc-vaga-area').value;
+      const areaOutraEl = document.getElementById('ppc-vaga-area-outra');
+      const areaSelecionada = document.getElementById('ppc-vaga-area').value;
+      const area = (areaSelecionada === 'Outra' && areaOutraEl && areaOutraEl.value) ? areaOutraEl.value : areaSelecionada;
       const descricao = document.getElementById('ppc-vaga-descricao').value;
       const fileInput = document.getElementById('ppc-vaga-imagem');
       const file = fileInput.files[0];
@@ -308,6 +325,7 @@ html { scroll-behavior: smooth; }
       const { error } = await supabase.from('vagas').insert({ titulo, local, area, descricao, imagem_url: imagemUrl });
       if (error) throw error;
       vagaForm.reset();
+      if (vagaAreaOutraWrap) vagaAreaOutraWrap.classList.add('ppc-admin-hidden');
       loadVagas();
     } catch (err) {
       alert('Erro ao publicar vaga: ' + (err.message || err));
